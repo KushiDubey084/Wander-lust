@@ -1,0 +1,162 @@
+const express = require("express");
+const app = express();
+const mongoose = require("mongoose");
+const Listing = require("./models/listing.js");
+const path = require("path");
+const methodOverride = require("method-override");
+
+const MONGO_URL = "mongodb://127.0.0.1:27017/wanderlust";
+
+main()
+  .then(() => {
+    console.log("connected to DB");
+  })
+  .catch((err) => {
+    console.log(err);
+  });
+
+async function main() {
+  await mongoose.connect(MONGO_URL);
+}
+
+app.set("view engine", "ejs");
+app.set("views", path.join(__dirname, "views"));
+app.use(express.urlencoded({ extended: true }));
+app.use(methodOverride("_method"));
+
+app.get("/", (req, res) => {
+  res.send("Hi, I am root");
+});
+
+// Index Route with Search Functionality
+app.get("/listings", async (req, res) => {
+    try {
+        const search = req.query.search?.trim();
+const minPrice = req.query.minPrice ? Number(req.query.minPrice) : null;
+const maxPrice = req.query.maxPrice ? Number(req.query.maxPrice) : null;
+        let filter = {};
+
+        if (search) {
+            const searchRegex = new RegExp(
+                search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+                "i"
+            );
+
+            filter = {
+                $or: [
+                    { title: searchRegex },
+                    { location: searchRegex },
+                    { country: searchRegex }
+                ]
+            };
+        }
+// Price Range Filter
+if (minPrice !== null || maxPrice !== null) {
+    filter.price = {};
+
+    if (minPrice !== null && Number.isFinite(minPrice)) {
+        filter.price.$gte = minPrice;
+    }
+
+    if (maxPrice !== null && Number.isFinite(maxPrice)) {
+        filter.price.$lte = maxPrice;
+    }
+
+    if (Object.keys(filter.price).length === 0) {
+        delete filter.price;
+    }
+}
+        const allListings = await Listing.find(filter);
+console.log("Search input:", search);
+console.log("Search filter:", filter);
+console.log("Matching listings:", allListings.length);
+console.log("Results:", allListings.map(item => ({
+    title: item.title,
+    location: item.location,
+    country: item.country
+})));
+      res.render("listings/index.ejs", {
+    allListings,
+    search,
+    minPrice: req.query.minPrice || "",
+    maxPrice: req.query.maxPrice || ""
+}); 
+
+    } catch (error) {
+        console.log(error);
+        res.status(500).send("Something went wrong!");
+    }
+});
+
+//New Route
+app.get("/listings/new", (req, res) => {
+  res.render("listings/new.ejs");
+});
+
+//Show Route
+app.get("/listings/:id", async (req, res) => {
+  let { id } = req.params;
+  const listing = await Listing.findById(id);
+  res.render("listings/show.ejs", { listing });
+});
+
+//Create Route
+app.post("/listings", async (req, res) => {
+  const newListing = new Listing(req.body.listing);
+  await newListing.save();
+  res.redirect("/listings");
+});
+
+//Edit Route
+app.get("/listings/:id/edit", async (req, res) => {
+  let { id } = req.params;
+  const listing = await Listing.findById(id);
+  res.render("listings/edit.ejs", { listing });
+});
+
+// Update Route
+app.put("/listings/:id", async (req, res) => {
+    try {
+        let { id } = req.params;
+
+        let updatedListing = await Listing.findByIdAndUpdate(
+            id,
+            { ...req.body.listing },
+            { runValidators: true, new: true }
+        );
+
+        console.log("Updated Listing:", updatedListing);
+
+        res.redirect(`/listings/${id}`);
+
+    } catch (err) {
+        console.log(err);
+        res.send("Error updating listing");
+    }
+});
+
+//Delete Route
+app.delete("/listings/:id", async (req, res) => {
+  let { id } = req.params;
+  let deletedListing = await Listing.findByIdAndDelete(id);
+  console.log(deletedListing);
+  res.redirect("/listings");
+});
+
+// app.get("/testListing", async (req, res) => {
+//   let sampleListing = new Listing({
+//     title: "My New Villa",
+//     description: "By the beach",
+//     price: 1200,
+//     location: "Calangute, Goa",
+//     country: "India",
+//   });
+
+//   await sampleListing.save();
+//   console.log("sample was saved");
+//   res.send("successful testing");
+// });
+
+app.listen(8080, () => {
+  console.log("server is listening to port 8080");
+});
